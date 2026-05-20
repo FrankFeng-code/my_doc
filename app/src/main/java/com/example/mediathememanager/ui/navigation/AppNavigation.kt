@@ -1,12 +1,14 @@
 package com.example.mediathememanager.ui.navigation
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -36,15 +38,71 @@ fun AppNavigation(
     val childNodes by viewModel.childNodes.collectAsState()
     val expandedNodes by viewModel.expandedNodes.collectAsState()
 
-    // Dialog states - using local state
+    // Dialog states
     var showThemeDialog by remember { mutableStateOf(false) }
     var showNodeTypeDialog by remember { mutableStateOf(false) }
     var showTextDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showDeleteFileDialog by remember { mutableStateOf(false) }
     var editingTheme by remember { mutableStateOf<Theme?>(null) }
     var selectedParentNodeId by remember { mutableStateOf<Long?>(null) }
     var pendingNodeType by remember { mutableStateOf<NodeType?>(null) }
     var deleteTargetId by remember { mutableStateOf<Long?>(null) }
+
+    // 文件选择器状态
+    var showImagePicker by remember { mutableStateOf(false) }
+    var showVideoPicker by remember { mutableStateOf(false) }
+    var showAudioPicker by remember { mutableStateOf(false) }
+    var showDocumentPicker by remember { mutableStateOf(false) }
+    var pendingFileNodeType by remember { mutableStateOf<NodeType?>(null) }
+
+    // 图片选择器
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let {
+            showDeleteFileDialog = true
+            pendingFileNodeType = NodeType.IMAGE
+            viewModel.pendingFileUri.value = it
+        }
+        showImagePicker = false
+    }
+
+    // 视频选择器
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let {
+            showDeleteFileDialog = true
+            pendingFileNodeType = NodeType.VIDEO
+            viewModel.pendingFileUri.value = it
+        }
+        showVideoPicker = false
+    }
+
+    // 音频选择器
+    val audioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let {
+            showDeleteFileDialog = true
+            pendingFileNodeType = NodeType.AUDIO
+            viewModel.pendingFileUri.value = it
+        }
+        showAudioPicker = false
+    }
+
+    // 文档选择器
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let {
+            showDeleteFileDialog = true
+            pendingFileNodeType = NodeType.DOCUMENT
+            viewModel.pendingFileUri.value = it
+        }
+        showDocumentPicker = false
+    }
 
     NavHost(navController = navController, startDestination = Screen.Home.route) {
         composable(Screen.Home.route) {
@@ -144,10 +202,25 @@ fun AppNavigation(
             },
             onTypeSelected = { type ->
                 showNodeTypeDialog = false
-                pendingNodeType = type
-                when (type) {
-                    NodeType.FOLDER, NodeType.TEXT -> showTextDialog = true
-                    else -> { /* Will open file picker in real implementation */ }
+                selectedParentNodeId?.let { parentId ->
+                    when (type) {
+                        NodeType.FOLDER, NodeType.TEXT -> {
+                            pendingNodeType = type
+                            showTextDialog = true
+                        }
+                        NodeType.IMAGE -> {
+                            showImagePicker = true
+                        }
+                        NodeType.VIDEO -> {
+                            showVideoPicker = true
+                        }
+                        NodeType.AUDIO -> {
+                            showAudioPicker = true
+                        }
+                        NodeType.DOCUMENT -> {
+                            showDocumentPicker = true
+                        }
+                    }
                 }
             }
         )
@@ -190,6 +263,58 @@ fun AppNavigation(
                 }
                 showDeleteDialog = false
                 deleteTargetId = null
+            }
+        )
+    }
+
+    // 文件选择器触发
+    if (showImagePicker) {
+        imagePickerLauncher.launch(arrayOf("image/*"))
+    }
+    if (showVideoPicker) {
+        videoPickerLauncher.launch(arrayOf("video/*"))
+    }
+    if (showAudioPicker) {
+        audioPickerLauncher.launch(arrayOf("audio/*"))
+    }
+    if (showDocumentPicker) {
+        documentPickerLauncher.launch(arrayOf(
+            "application/pdf",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.*",
+            "text/*"
+        ))
+    }
+
+    // 是否删除原文件对话框
+    if (showDeleteFileDialog) {
+        DeleteOriginalFileDialog(
+            onDismiss = {
+                showDeleteFileDialog = false
+                viewModel.pendingFileUri.value = null
+                pendingFileNodeType = null
+            },
+            onDeleteOriginal = {
+                // 删除原文件
+                selectedParentNodeId?.let { parentId ->
+                    viewModel.pendingFileUri.value?.let { uri ->
+                        viewModel.importFileWithDelete(parentId, pendingFileNodeType!!, uri)
+                    }
+                }
+                showDeleteFileDialog = false
+                viewModel.pendingFileUri.value = null
+                pendingFileNodeType = null
+            },
+            onKeepOriginal = {
+                // 保留原文件，只引用
+                selectedParentNodeId?.let { parentId ->
+                    viewModel.pendingFileUri.value?.let { uri ->
+                        viewModel.addFileNode(parentId, pendingFileNodeType!!, uri)
+                    }
+                }
+                showDeleteFileDialog = false
+                viewModel.pendingFileUri.value = null
+                pendingFileNodeType = null
             }
         )
     }

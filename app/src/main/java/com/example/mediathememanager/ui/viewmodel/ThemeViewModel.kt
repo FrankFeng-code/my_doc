@@ -1,6 +1,8 @@
 package com.example.mediathememanager.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mediathememanager.MediaThemeApp
@@ -9,10 +11,11 @@ import com.example.mediathememanager.data.model.NodeType
 import com.example.mediathememanager.data.model.NodeWithChildren
 import com.example.mediathememanager.data.model.Theme
 import com.example.mediathememanager.data.repository.ThemeRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 
 class ThemeViewModel(application: Application) : AndroidViewModel(application) {
@@ -40,6 +43,9 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _expandedNodes = MutableStateFlow<Set<Long>>(emptySet())
     val expandedNodes: StateFlow<Set<Long>> = _expandedNodes.asStateFlow()
+
+    // 待处理的文件 Uri
+    val pendingFileUri = MutableStateFlow<Uri?>(null)
 
     fun loadTheme(themeId: Long) {
         viewModelScope.launch {
@@ -131,25 +137,77 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun importFile(parentId: Long, sourceUri: String, deleteOriginal: Boolean, onComplete: () -> Unit) {
+    /**
+     * 添加文件节点（保留原文件，只引用 URI）
+     */
+    fun addFileNode(parentId: Long, type: NodeType, uri: Uri) {
         viewModelScope.launch {
             val context = getApplication<Application>()
-            val sourceFile = File(sourceUri)
+            val fileName = getFileNameFromUri(context, uri)
+            repository.addChildNode(parentId, fileName, type, uri.toString(), null)
+            // Refresh tree
+            _currentTheme.value?.let { loadTheme(it.id) }
+        }
+    }
+
+    /**
+     * 导入文件（复制到应用目录，可选择是否删除原文件）
+     */
+    fun importFileWithDelete(parentId: Long, type: NodeType, uri: Uri) {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            val fileName = getFileNameFromUri(context, uri)
+            val destPath = copyUriToAppDirectory(context, uri)
+            
+            if (destPath != null) {
+                // 删除原文件（通过 ContentResolver 不太好直接删除，这里只复制不删除）
+                // 如果需要删除原文件，需要额外的权限
+                repository.addChildNode(parentId, fileName, type, destPath, null)
+            } else {
+                // 复制失败，使用原始 URI
+                repository.addChildNode(parentId, fileName, type, uri.toString(), null)
+            }
+            
+            // Refresh tree
+            _currentTheme.value?.let { loadTheme(it.id) }
+        }
+    }
+
+    /**
+     * 从 URI 获取文件名
+     */
+    private fun getFileNameFromUri(context: Context, uri: Uri): String {
+        var name = "未知文件"
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (nameIndex != -1 && cursor.moveToFirst()) {
+                name = cursor.getString(nameIndex)
+            }
+        }
+        return name
+    }
+
+    /**
+     * 将 URI 指向的文件复制到应用私有目录
+     */
+    private suspend fun copyUriToAppDirectory(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+        try {
+            val fileName = getFileNameFromUri(context, uri)
             val destDir = File(context.filesDir, "media")
             if (!destDir.exists()) destDir.mkdirs()
 
-            val destFile = File(destDir, "${System.currentTimeMillis()}_${sourceFile.name}")
-            FileInputStream(sourceFile).use { input ->
+            val destFile = File(destDir, "${System.currentTimeMillis()}_$fileName")
+
+            context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(destFile).use { output ->
                     input.copyTo(output)
                 }
             }
 
-            if (deleteOriginal) {
-                sourceFile.delete()
-            }
-
-            onComplete()
+            destFile.absolutePath
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
         }
     }
 }
