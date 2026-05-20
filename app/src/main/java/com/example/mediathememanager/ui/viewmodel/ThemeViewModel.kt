@@ -44,7 +44,7 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
     private val _expandedNodes = MutableStateFlow<Set<Long>>(emptySet())
     val expandedNodes: StateFlow<Set<Long>> = _expandedNodes.asStateFlow()
 
-    // 待处理的文件 Uri
+    // 待处理的文件 Uri（支持多选）
     val pendingFileUris = MutableStateFlow<List<Uri>>(emptyList())
 
     fun loadTheme(themeId: Long) {
@@ -138,6 +138,20 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
+     * 移动节点到指定位置
+     * @param nodeId 要移动的节点ID
+     * @param newParentId 新的父节点ID（如果是根节点则传根节点的ID）
+     * @param newThemeId 新的主题ID（如果跨主题移动）
+     */
+    fun moveNode(nodeId: Long, newParentId: Long?, newThemeId: Long?) {
+        viewModelScope.launch {
+            repository.moveNode(nodeId, newParentId, newThemeId)
+            // Refresh
+            _currentTheme.value?.let { loadTheme(it.id) }
+        }
+    }
+
+    /**
      * 添加文件节点（保留原文件，只引用 URI）
      */
     fun addFileNode(parentId: Long, type: NodeType, uri: Uri) {
@@ -154,20 +168,10 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
      * 导入文件（复制到应用目录，可选择是否删除原文件）
      */
     fun importFileWithDelete(parentId: Long, type: NodeType, uri: Uri) {
-        // ToDo uri change?
         viewModelScope.launch {
             val context = getApplication<Application>()
             val fileName = getFileNameFromUri(context, uri)
-            val destPath = copyUriToAppDirectory(context, uri)
-            
-            if (destPath != null) {
-                // 删除原文件（通过 ContentResolver 不太好直接删除，这里只复制不删除）
-                // 如果需要删除原文件，需要额外的权限
-                repository.addChildNode(parentId, fileName, type, uri, null)
-            } else {
-                // 复制失败，使用原始 URI
-                repository.addChildNode(parentId, fileName, type, uri, null)
-            }
+            repository.addChildNode(parentId, fileName, type, uri, null)
             
             // Refresh tree
             _currentTheme.value?.let { loadTheme(it.id) }

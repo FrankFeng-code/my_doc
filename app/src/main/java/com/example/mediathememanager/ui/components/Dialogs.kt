@@ -188,6 +188,7 @@ fun DeleteConfirmDialog(
 // Delete Original File Dialog
 @Composable
 fun DeleteOriginalFileDialog(
+    fileCount: Int = 1,
     onDismiss: () -> Unit,
     onDeleteOriginal: () -> Unit,
     onKeepOriginal: () -> Unit
@@ -195,7 +196,14 @@ fun DeleteOriginalFileDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.delete_original)) },
-        text = { Text("是否删除原始文件？") },
+        text = { 
+            Text(
+                if (fileCount > 1) 
+                    "已选择 $fileCount 个文件，是否删除原始文件？"
+                else 
+                    "是否删除原始文件？"
+            ) 
+        },
         confirmButton = {
             TextButton(onClick = onDeleteOriginal) {
                 Text(stringResource(R.string.delete_original), color = MaterialTheme.colorScheme.error)

@@ -1,12 +1,12 @@
 package com.example.mediathememanager.data.repository
 
-import android.net.Uri
 import com.example.mediathememanager.data.NodeDao
 import com.example.mediathememanager.data.ThemeDao
 import com.example.mediathememanager.data.model.Node
 import com.example.mediathememanager.data.model.NodeType
 import com.example.mediathememanager.data.model.NodeWithChildren
 import com.example.mediathememanager.data.model.Theme
+import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 
@@ -64,12 +64,48 @@ class ThemeRepository(
         deleteNodeRecursive(nodeId)
     }
 
-    private suspend fun deleteNodeRecursive(nodeId: Long) {
+    private     suspend fun deleteNodeRecursive(nodeId: Long) {
         val children = nodeDao.getAllChildNodes(nodeId)
         children.forEach { child ->
             deleteNodeRecursive(child.id)
         }
         nodeDao.deleteNodeById(nodeId)
+    }
+
+    /**
+     * 移动节点到新的父节点下
+     * @param nodeId 要移动的节点ID
+     * @param newParentId 新的父节点ID（null表示移动到根节点）
+     * @param newThemeId 新的主题ID（如果跨主题移动）
+     */
+    suspend fun moveNode(nodeId: Long, newParentId: Long?, newThemeId: Long?) {
+        val node = nodeDao.getNodeById(nodeId) ?: return
+        val targetThemeId = newThemeId ?: node.themeId
+        val targetParentId = newParentId
+
+        // 检查是否是自己或自己的后代节点（防止移动到自己的子节点下）
+        if (targetParentId != null && isDescendant(targetParentId, nodeId)) {
+            return // 不能移动到自己的后代下
+        }
+
+        val updatedNode = node.copy(
+            parentId = targetParentId,
+            themeId = targetThemeId,
+            updatedAt = System.currentTimeMillis()
+        )
+        nodeDao.updateNode(updatedNode)
+    }
+
+    /**
+     * 检查 targetId 是否是 ancestorId 的后代节点
+     */
+    private suspend fun isDescendant(targetId: Long, ancestorId: Long): Boolean {
+        var current = nodeDao.getNodeById(targetId)
+        while (current != null) {
+            if (current.id == ancestorId) return true
+            current = current.parentId?.let { nodeDao.getNodeById(it) }
+        }
+        return false
     }
 
     suspend fun buildNodeTree(themeId: Long): NodeWithChildren? {
