@@ -45,7 +45,7 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
     val expandedNodes: StateFlow<Set<Long>> = _expandedNodes.asStateFlow()
 
     // 待处理的文件 Uri
-    val pendingFileUri = MutableStateFlow<Uri?>(null)
+    val pendingFileUris = MutableStateFlow<List<Uri>>(emptyList())
 
     fun loadTheme(themeId: Long) {
         viewModelScope.launch {
@@ -107,9 +107,9 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addNode(parentId: Long, name: String, type: NodeType, filePath: String? = null, content: String? = null) {
+    fun addNode(parentId: Long, name: String, type: NodeType, uri: Uri? = null, content: String? = null) {
         viewModelScope.launch {
-            repository.addChildNode(parentId, name, type, filePath, content)
+            repository.addChildNode(parentId, name, type, uri, content)
             // Refresh tree
             _currentTheme.value?.let { loadTheme(it.id) }
         }
@@ -144,7 +144,7 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val context = getApplication<Application>()
             val fileName = getFileNameFromUri(context, uri)
-            repository.addChildNode(parentId, fileName, type, uri.toString(), null)
+            repository.addChildNode(parentId, fileName, type, uri, null)
             // Refresh tree
             _currentTheme.value?.let { loadTheme(it.id) }
         }
@@ -154,6 +154,7 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
      * 导入文件（复制到应用目录，可选择是否删除原文件）
      */
     fun importFileWithDelete(parentId: Long, type: NodeType, uri: Uri) {
+        // ToDo uri change?
         viewModelScope.launch {
             val context = getApplication<Application>()
             val fileName = getFileNameFromUri(context, uri)
@@ -162,10 +163,10 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
             if (destPath != null) {
                 // 删除原文件（通过 ContentResolver 不太好直接删除，这里只复制不删除）
                 // 如果需要删除原文件，需要额外的权限
-                repository.addChildNode(parentId, fileName, type, destPath, null)
+                repository.addChildNode(parentId, fileName, type, uri, null)
             } else {
                 // 复制失败，使用原始 URI
-                repository.addChildNode(parentId, fileName, type, uri.toString(), null)
+                repository.addChildNode(parentId, fileName, type, uri, null)
             }
             
             // Refresh tree

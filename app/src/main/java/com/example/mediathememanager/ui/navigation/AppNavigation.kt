@@ -1,5 +1,6 @@
 package com.example.mediathememanager.ui.navigation
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,6 +10,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -56,16 +59,26 @@ fun AppNavigation(
     var showDocumentPicker by remember { mutableStateOf(false) }
     var pendingFileNodeType by remember { mutableStateOf<NodeType?>(null) }
 
+    val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    val contentResolver = LocalContext.current.contentResolver
+
     // 图片选择器
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        uri?.let {
-            showDeleteFileDialog = true
-            pendingFileNodeType = NodeType.IMAGE
-            viewModel.pendingFileUri.value = it
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri>? ->
+
+        uris?.forEach {
+            contentResolver.takePersistableUriPermission(it, takeFlags)
         }
+
         showImagePicker = false
+        showDeleteFileDialog = true
+        pendingFileNodeType = NodeType.IMAGE
+
+        uris?.let {
+            viewModel.pendingFileUris.value = it
+        }
     }
 
     // 视频选择器
@@ -73,9 +86,11 @@ fun AppNavigation(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri?.let {
+            // 关键代码：申请永久权限
+            contentResolver.takePersistableUriPermission(uri, takeFlags)
             showDeleteFileDialog = true
             pendingFileNodeType = NodeType.VIDEO
-            viewModel.pendingFileUri.value = it
+            viewModel.pendingFileUris.value = listOf(it)
         }
         showVideoPicker = false
     }
@@ -85,9 +100,10 @@ fun AppNavigation(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri?.let {
+            contentResolver.takePersistableUriPermission(uri, takeFlags)
             showDeleteFileDialog = true
             pendingFileNodeType = NodeType.AUDIO
-            viewModel.pendingFileUri.value = it
+            viewModel.pendingFileUris.value = listOf(it)
         }
         showAudioPicker = false
     }
@@ -97,9 +113,10 @@ fun AppNavigation(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri?.let {
+            contentResolver.takePersistableUriPermission(uri, takeFlags)
             showDeleteFileDialog = true
             pendingFileNodeType = NodeType.DOCUMENT
-            viewModel.pendingFileUri.value = it
+            viewModel.pendingFileUris.value = listOf(it)
         }
         showDocumentPicker = false
     }
@@ -291,29 +308,29 @@ fun AppNavigation(
         DeleteOriginalFileDialog(
             onDismiss = {
                 showDeleteFileDialog = false
-                viewModel.pendingFileUri.value = null
+                viewModel.pendingFileUris.value = emptyList()
                 pendingFileNodeType = null
             },
             onDeleteOriginal = {
                 // 删除原文件
-                selectedParentNodeId?.let { parentId ->
-                    viewModel.pendingFileUri.value?.let { uri ->
-                        viewModel.importFileWithDelete(parentId, pendingFileNodeType!!, uri)
-                    }
-                }
-                showDeleteFileDialog = false
-                viewModel.pendingFileUri.value = null
-                pendingFileNodeType = null
+//                selectedParentNodeId?.let { parentId ->
+//                    viewModel.pendingFileUris.value.forEach { uri ->
+//                        viewModel.importFileWithDelete(parentId, pendingFileNodeType!!, uri)
+//                    }
+//                }
+//                showDeleteFileDialog = false
+//                viewModel.pendingFileUris.value = emptyList()
+//                pendingFileNodeType = null
             },
             onKeepOriginal = {
                 // 保留原文件，只引用
                 selectedParentNodeId?.let { parentId ->
-                    viewModel.pendingFileUri.value?.let { uri ->
+                    viewModel.pendingFileUris.value.forEach { uri ->
                         viewModel.addFileNode(parentId, pendingFileNodeType!!, uri)
                     }
                 }
                 showDeleteFileDialog = false
-                viewModel.pendingFileUri.value = null
+                viewModel.pendingFileUris.value = emptyList()
                 pendingFileNodeType = null
             }
         )

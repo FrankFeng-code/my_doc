@@ -1,5 +1,6 @@
 package com.example.mediathememanager.data.model
 
+import android.net.Uri
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -34,7 +35,7 @@ data class Node(
     val parentId: Long? = null, // null表示根节点
     val name: String = "",
     val type: NodeType = NodeType.FOLDER,
-    val filePath: String? = null, // 文件类型节点的文件路径
+    val uri: Uri? = null,
     val content: String? = null,   // 短文本内容
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()

@@ -1,5 +1,6 @@
 package com.example.mediathememanager.data.repository
 
+import android.net.Uri
 import com.example.mediathememanager.data.NodeDao
 import com.example.mediathememanager.data.ThemeDao
 import com.example.mediathememanager.data.model.Node
@@ -41,14 +42,14 @@ class ThemeRepository(
 
     suspend fun getNodeById(id: Long): Node? = nodeDao.getNodeById(id)
 
-    suspend fun addChildNode(parentId: Long, name: String, type: NodeType, filePath: String? = null, content: String? = null): Long {
+    suspend fun addChildNode(parentId: Long, name: String, type: NodeType, uri: Uri? = null, content: String? = null): Long {
         val parentNode = nodeDao.getNodeById(parentId)
         val node = Node(
             themeId = parentNode!!.themeId,
             parentId = parentId,
             name = name,
             type = type,
-            filePath = filePath,
+            uri = uri,
             content = content
         )
         return nodeDao.insertNode(node)

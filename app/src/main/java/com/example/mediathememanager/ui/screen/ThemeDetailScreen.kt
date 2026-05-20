@@ -1,5 +1,6 @@
 package com.example.mediathememanager.ui.screen
 
+import android.provider.MediaStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,6 +28,7 @@ import com.example.mediathememanager.data.model.Node
 import com.example.mediathememanager.data.model.NodeType
 import com.example.mediathememanager.data.model.NodeWithChildren
 import com.example.mediathememanager.data.model.Theme
+import com.example.mediathememanager.ui.components.SystemThumbnailImage
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -300,16 +302,8 @@ fun NodePreview(
         }
 
         NodeType.IMAGE -> {
-            node.filePath?.let { path ->
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(File(path))
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit
-                )
+            node.uri?.let { uri ->
+                SystemThumbnailImage(uri)
             } ?: Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -319,10 +313,10 @@ fun NodePreview(
         }
 
         NodeType.VIDEO -> {
-            node.filePath?.let { path ->
+            node.uri?.let { uri ->
                 AsyncImage(
                     model = ImageRequest.Builder(context)
-                        .data(File(path))
+                        .data(uri)
                         .decoderFactory { result, options, _ ->
                             VideoFrameDecoder(result.source, options)
                         }
@@ -357,7 +351,7 @@ fun NodePreview(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(node.name, style = MaterialTheme.typography.titleMedium)
-                    node.filePath?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    node.uri?.let { Text(it.path ?: "", style = MaterialTheme.typography.bodySmall) }
                 }
             }
         }
@@ -411,21 +405,16 @@ fun NodeGridItem(
                 }
 
                 NodeType.IMAGE -> {
-                    node.filePath?.let { path ->
-                        AsyncImage(
-                            model = File(path),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
+                    node.uri?.let { path ->
+                        SystemThumbnailImage(path)
                     } ?: Icon(Icons.Default.Image, null, modifier = Modifier.size(32.dp))
                 }
 
                 NodeType.VIDEO -> {
-                    node.filePath?.let { path ->
+                    node.uri?.let { uri ->
                         AsyncImage(
                             model = ImageRequest.Builder(context)
-                                .data(File(path))
+                                .data(uri)
                                 .decoderFactory { result, options, _ ->
                                     VideoFrameDecoder(result.source, options)
                                 }
