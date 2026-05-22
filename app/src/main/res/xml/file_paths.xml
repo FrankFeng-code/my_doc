@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!--
+        虚拟文件系统配置
+        themes/ 路径下的文件是通过 URI 引用的虚拟文件
+        实际文件通过 content:// 或 file:// URI 访问
+    -->
+    <root-path name="themes_root" path="themes/" />
+</paths>

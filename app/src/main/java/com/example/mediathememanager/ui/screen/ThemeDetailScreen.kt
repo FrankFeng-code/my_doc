@@ -1,5 +1,6 @@
 package com.example.mediathememanager.ui.screen
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -49,6 +50,7 @@ fun ThemeDetailScreen(
     onTextEdit: (Node, String) -> Unit,
     onMoveNode: (Node) -> Unit
 ) {
+    val context = LocalContext.current
     Scaffold(
         topBar = {
             TopAppBar(
@@ -136,7 +138,7 @@ fun ThemeDetailScreen(
                         onTextEdit = { text -> onTextEdit(node, text) },
                         onDelete = { onDeleteNode(node.id) },
                         onMove = { onMoveNode(node) },
-                        onShare = { shareUri(node) }
+                        onShare = { shareUri(context, node) }
                     )
                 }
             }
@@ -144,8 +146,18 @@ fun ThemeDetailScreen(
     }
 }
 
-fun shareUri(node: Node) {
-
+fun shareUri(context: Context, node: Node) {
+    val shareIntent = Intent().apply {
+        action = Intent.ACTION_SEND
+        type = "image/*"
+        putExtra(Intent.EXTRA_STREAM, node.uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    try {
+        context.startActivity(Intent.createChooser(shareIntent, "Share"))
+    } catch (e: Exception) {
+        e.printStackTrace()
+    }
 }
 
 @Composable
@@ -425,6 +437,7 @@ fun NodePreview(
                                     }
                                     else -> null
                                 }
+                                intent?.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 intent?.let { Intent.createChooser(it, "打开文件")?.let { chooser ->
                                     context.startActivity(chooser)
                                 }}
@@ -437,7 +450,7 @@ fun NodePreview(
                     }
 
                     // 分享按钮
-                    IconButton(onClick = onMove) {
+                    IconButton(onClick = onShare) {
                         Icon(Icons.Default.Share, contentDescription = "分享")
                     }
 
