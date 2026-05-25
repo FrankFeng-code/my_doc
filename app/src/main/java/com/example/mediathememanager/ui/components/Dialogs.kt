@@ -2,6 +2,9 @@
 
 package com.example.mediathememanager.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -11,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.mediathememanager.R
 import com.example.mediathememanager.data.model.Node
@@ -122,6 +126,61 @@ fun NodeTypeSelectionDialog(
             }
         }
     )
+}
+
+@Composable
+fun TextInputDialogWithTitle(
+    dialogTitle: String,
+    initialTitle: String = "",
+    initialContent: String = "",
+    onDismiss: () -> Unit,
+    onConfirm: (String, String?) -> Unit
+) {
+    var title by remember { mutableStateOf(initialTitle) }
+    var content by remember { mutableStateOf(initialContent) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(dialogTitle) },
+        text = {
+            Column() {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("标题") }
+                )
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    label = { Text("内容") }
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(title, content) },
+                enabled = title.isNotBlank()
+            ) {
+                Text(stringResource(R.string.confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}
+
+@Preview
+@Composable
+fun TextInputDialogWithTitlePreview() {
+    TextInputDialogWithTitle("hello", "1", "2", {}, {
+        _, _ ->
+    })
 }
 
 // Text Input Dialog
@@ -259,4 +318,110 @@ fun NodeEditDialog(
             }
         }
     )
+}
+
+@Composable
+fun NodeTypeSelectionDialogWrapper(
+    onDismiss: () -> Unit,
+    onUris: (type: NodeType, uris: List<Uri>) -> Unit,
+    onCreateFolder: (name: String) -> Unit,
+    onCreateText: (name: String, content: String?) -> Unit
+) {
+    // 文件选择器状态
+    var showImagePicker by remember { mutableStateOf(false) }
+    var showVideoPicker by remember { mutableStateOf(false) }
+    var showAudioPicker by remember { mutableStateOf(false) }
+    var showDocumentPicker by remember { mutableStateOf(false) }
+    var showTextDialog by remember { mutableStateOf(false) }
+    var pendingNodeType by remember { mutableStateOf<NodeType?>(null) }
+
+    // 图片选择器（多选）
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        onUris(pendingNodeType!!, uris)
+        showImagePicker = false
+    }
+
+    // 视频选择器（多选）
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        onUris(pendingNodeType!!, uris)
+        showVideoPicker = false
+    }
+
+    // 音频选择器（多选）
+    val audioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        onUris(pendingNodeType!!, uris)
+        showAudioPicker = false
+    }
+
+    // 文档选择器（多选）
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        onUris(pendingNodeType!!, uris)
+        showDocumentPicker = false
+    }
+
+    // 文件选择器触发
+    if (showImagePicker) { imagePickerLauncher.launch(arrayOf("image/*")) }
+    if (showVideoPicker) { videoPickerLauncher.launch(arrayOf("video/*")) }
+    if (showAudioPicker) { audioPickerLauncher.launch(arrayOf("audio/*")) }
+    if (showDocumentPicker) {
+        documentPickerLauncher.launch(arrayOf(
+            "application/pdf", "application/msword",
+            "application/vnd.openxmlformats-officedocument.*", "text/*"
+        ))
+    }
+
+    if (showTextDialog) {
+        if (pendingNodeType == NodeType.FOLDER) {
+            TextInputDialog(
+                title = stringResource(R.string.enter_folder_name),
+                onDismiss = {
+                    showTextDialog = false
+                    pendingNodeType = null
+                    onDismiss()
+                },
+                onConfirm = { name ->
+                    onCreateFolder(name)
+                    pendingNodeType = null
+                }
+            )
+        } else if (pendingNodeType == NodeType.TEXT) {
+            TextInputDialogWithTitle(
+                dialogTitle = stringResource(R.string.enter_folder_name),
+                "", "",
+                onDismiss = {
+                    showTextDialog = false
+                    pendingNodeType = null
+                    onDismiss()
+                },
+                onConfirm = { title, content ->
+                    onCreateText(title, content)
+                    pendingNodeType = null
+                }
+            )
+        }
+    } else {
+        NodeTypeSelectionDialog(
+            onDismiss = onDismiss,
+            onTypeSelected = { type ->
+                when (type) {
+                    NodeType.FOLDER, NodeType.TEXT -> {
+                        pendingNodeType = type
+                        showTextDialog = true
+                    }
+                    NodeType.IMAGE -> { showImagePicker = true }
+                    NodeType.VIDEO -> { showVideoPicker = true }
+                    NodeType.AUDIO -> { showAudioPicker = true }
+                    NodeType.DOCUMENT -> { showDocumentPicker = true }
+                }
+            }
+        )
+    }
 }

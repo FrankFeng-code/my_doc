@@ -18,10 +18,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
+/**
+ * 文件选择器模式
+ */
+enum class PickerMode { MOVE, SHARE }
+
 class ThemeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = (application as MediaThemeApp).database
-    private val repository = ThemeRepository(database.themeDao(), database.nodeDao())
+    val repository = ThemeRepository(database.themeDao(), database.nodeDao())
 
     val commonThemes: StateFlow<List<Theme>> = repository.getCommonThemes()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -35,11 +40,7 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentNode = MutableStateFlow<Node?>(null)
     val currentNode: StateFlow<Node?> = _currentNode.asStateFlow()
 
-    private val _nodeTree = MutableStateFlow<NodeWithChildren?>(null)
-    val nodeTree: StateFlow<NodeWithChildren?> = _nodeTree.asStateFlow()
 
-    private val _childNodes = MutableStateFlow<List<Node>>(emptyList())
-    val childNodes: StateFlow<List<Node>> = _childNodes.asStateFlow()
 
     private val _expandedNodes = MutableStateFlow<Set<Long>>(emptySet())
     val expandedNodes: StateFlow<Set<Long>> = _expandedNodes.asStateFlow()
@@ -47,172 +48,128 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
     // 待处理的文件 Uri（支持多选）
     val pendingFileUris = MutableStateFlow<List<Uri>>(emptyList())
 
-    fun loadTheme(themeId: Long) {
-        viewModelScope.launch {
-            val theme = repository.getThemeById(themeId)
-            _currentTheme.value = theme
+    // === 文件选择器（Picker）相关状态 ===
+    private val _pickerMode = MutableStateFlow<PickerMode?>(null)
+    val pickerMode: StateFlow<PickerMode?> = _pickerMode.asStateFlow()
 
-            theme?.let {
-                repository.getNodesByThemeId(it.id).collect { nodes ->
-                    val rootNode = nodes.find { n -> n.parentId == null }
-                    rootNode?.let { root ->
-                        _nodeTree.value = repository.buildNodeTree(it.id)
-                        _currentNode.value = root
-                        loadChildNodes(root.id)
-                        _expandedNodes.value = _expandedNodes.value + root.id
-                    }
-                }
+    private val _movingNodeForPicker = MutableStateFlow<Node?>(null)
+    val movingNodeForPicker: StateFlow<Node?> = _movingNodeForPicker.asStateFlow()
+
+    private val _shareUriForPicker = MutableStateFlow<Uri?>(null)
+    val shareUriForPicker: StateFlow<Uri?> = _shareUriForPicker.asStateFlow()
+
+    private val _shareTypeForPicker = MutableStateFlow<NodeType?>(null)
+    val shareTypeForPicker: StateFlow<NodeType?> = _shareTypeForPicker.asStateFlow()
+
+    // 所有主题的节点树（picker 页面用）
+    private val _allThemeTrees = MutableStateFlow<Map<Long, NodeWithChildren?>>(emptyMap())
+    val allThemeTrees: StateFlow<Map<Long, NodeWithChildren?>> = _allThemeTrees.asStateFlow()
+
+    // picker 完成回调
+    private val _pickerResult = MutableStateFlow<Pair<PickerMode, Long>?>(null)
+    val pickerResult: StateFlow<Pair<PickerMode, Long>?> = _pickerResult.asStateFlow()
+
+    fun createViewModel(themeId: Long): ThemeDetailViewModel {
+        return ThemeDetailViewModel(repository, getApplication(), themeId)
+    }
+
+    // === 文件选择器（Picker）相关方法 ===
+
+    /**
+     * 准备移动场景的 picker
+     */
+    fun preparePickerForMove(node: Node) {
+        _pickerMode.value = PickerMode.MOVE
+        _movingNodeForPicker.value = node
+        _shareUriForPicker.value = null
+        _shareTypeForPicker.value = null
+        loadAllThemeTrees()
+    }
+
+    /**
+     * 准备分享场景的 picker
+     */
+    fun preparePickerForShare(uri: Uri, type: NodeType) {
+        _pickerMode.value = PickerMode.SHARE
+        _movingNodeForPicker.value = null
+        _shareUriForPicker.value = uri
+        _shareTypeForPicker.value = type
+        loadAllThemeTrees()
+    }
+
+    /**
+     * 清除 picker 状态
+     */
+    fun clearPicker() {
+        _pickerMode.value = null
+        _movingNodeForPicker.value = null
+        _shareUriForPicker.value = null
+        _shareTypeForPicker.value = null
+        _allThemeTrees.value = emptyMap()
+        _pickerResult.value = null
+    }
+
+    /**
+     * 加载所有主题的节点树
+     */
+    fun loadAllThemeTrees() {
+        viewModelScope.launch {
+            allThemes.value.forEach { theme ->
+                val tree = repository.buildNodeTree(theme.id)
+                _allThemeTrees.value = _allThemeTrees.value + (theme.id to tree)
             }
         }
     }
 
-    fun selectNode(node: Node) {
-        _currentNode.value = node
-        if (node.type == NodeType.FOLDER) {
-            loadChildNodes(node.id)
-        }
-    }
-
-    private fun loadChildNodes(parentId: Long) {
-        viewModelScope.launch {
-            _childNodes.value = repository.getChildNodes(parentId)
-        }
-    }
-
-    fun toggleExpanded(nodeId: Long) {
-        _expandedNodes.value = if (nodeId in _expandedNodes.value) {
-            _expandedNodes.value - nodeId
-        } else {
-            _expandedNodes.value + nodeId
-        }
-    }
-
-    fun createTheme(name: String, icon: String = "📁", onSuccess: (Long) -> Unit = {}) {
-        viewModelScope.launch {
-            val themeId = repository.createTheme(name, icon)
-            onSuccess(themeId)
-        }
-    }
-
-    fun updateTheme(theme: Theme) {
-        viewModelScope.launch {
-            repository.updateTheme(theme)
-            _currentTheme.value = theme
-        }
-    }
-
-    fun deleteTheme(themeId: Long) {
-        viewModelScope.launch {
-            repository.deleteTheme(themeId)
-        }
-    }
-
-    fun addNode(parentId: Long, name: String, type: NodeType, uri: Uri? = null, content: String? = null) {
-        viewModelScope.launch {
-            repository.addChildNode(parentId, name, type, uri, content)
-            // Refresh tree
-            _currentTheme.value?.let { loadTheme(it.id) }
-        }
-    }
-
-    fun updateNode(node: Node) {
-        viewModelScope.launch {
-            repository.updateNode(node)
-            // Refresh
-            _currentTheme.value?.let { loadTheme(it.id) }
-        }
-    }
-
-    fun deleteNode(nodeId: Long) {
-        viewModelScope.launch {
-            repository.deleteNode(nodeId)
-            // If deleted current node, go to parent
-            if (_currentNode.value?.id == nodeId) {
-                _currentNode.value?.parentId?.let { parentId ->
-                    repository.getNodeById(parentId)?.let { selectNode(it) }
-                }
-            }
-            // Refresh
-            _currentTheme.value?.let { loadTheme(it.id) }
-        }
-    }
-
     /**
-     * 移动节点到指定位置
-     * @param nodeId 要移动的节点ID
-     * @param newParentId 新的父节点ID（如果是根节点则传根节点的ID）
-     * @param newThemeId 新的主题ID（如果跨主题移动）
+     * 确认 picker 选择
+     * @param themeId 选中的主题 ID
+     * @param folderId 选中的文件夹节点 ID
      */
-    fun moveNode(nodeId: Long, newParentId: Long?, newThemeId: Long?) {
-        viewModelScope.launch {
-            repository.moveNode(nodeId, newParentId, newThemeId)
-            // Refresh
-            _currentTheme.value?.let { loadTheme(it.id) }
-        }
-    }
+//    fun confirmPickerTarget(themeId: Long, folderId: Long?) {
+//        when (_pickerMode.value) {
+//            PickerMode.MOVE -> {
+//                val movingNode = _movingNodeForPicker.value ?: return
+//                val isCrossTheme = movingNode.themeId != themeId
+//                moveNode(
+//                    nodeId = movingNode.id,
+//                    newParentId = folderId,
+//                    newThemeId = if (isCrossTheme) themeId else null
+//                )
+//            }
+//            PickerMode.SHARE -> {
+//                val uri = _shareUriForPicker.value ?: return
+//                val type = _shareTypeForPicker.value ?: return
+//                // ToDo addFileNode(folderId, type, uri)
+//            }
+//            null -> return
+//        }
+//        clearPicker()
+//    }
 
-    /**
-     * 添加文件节点（保留原文件，只引用 URI）
-     */
-    fun addFileNode(parentId: Long, type: NodeType, uri: Uri) {
-        viewModelScope.launch {
-            val context = getApplication<Application>()
-            val fileName = getFileNameFromUri(context, uri)
-            repository.addChildNode(parentId, fileName, type, uri, null)
-            // Refresh tree
-            _currentTheme.value?.let { loadTheme(it.id) }
-        }
-    }
 
-    /**
-     * 导入文件（复制到应用目录，可选择是否删除原文件）
-     */
-    fun importFileWithDelete(parentId: Long, type: NodeType, uri: Uri) {
-        viewModelScope.launch {
-            val context = getApplication<Application>()
-            val fileName = getFileNameFromUri(context, uri)
-            repository.addChildNode(parentId, fileName, type, uri, null)
-            
-            // Refresh tree
-            _currentTheme.value?.let { loadTheme(it.id) }
-        }
-    }
-
-    /**
-     * 从 URI 获取文件名
-     */
-    private fun getFileNameFromUri(context: Context, uri: Uri): String {
-        var name = "未知文件"
-        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-            if (nameIndex != -1 && cursor.moveToFirst()) {
-                name = cursor.getString(nameIndex)
-            }
-        }
-        return name
-    }
 
     /**
      * 将 URI 指向的文件复制到应用私有目录
      */
-    private suspend fun copyUriToAppDirectory(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
-        try {
-            val fileName = getFileNameFromUri(context, uri)
-            val destDir = File(context.filesDir, "media")
-            if (!destDir.exists()) destDir.mkdirs()
-
-            val destFile = File(destDir, "${System.currentTimeMillis()}_$fileName")
-
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(destFile).use { output ->
-                    input.copyTo(output)
-                }
-            }
-
-            destFile.absolutePath
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        }
-    }
+//    private suspend fun copyUriToAppDirectory(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+//        try {
+//            val fileName = getFileNameFromUri(context, uri)
+//            val destDir = File(context.filesDir, "media")
+//            if (!destDir.exists()) destDir.mkdirs()
+//
+//            val destFile = File(destDir, "${System.currentTimeMillis()}_$fileName")
+//
+//            context.contentResolver.openInputStream(uri)?.use { input ->
+//                FileOutputStream(destFile).use { output ->
+//                    input.copyTo(output)
+//                }
+//            }
+//
+//            destFile.absolutePath
+//        } catch (e: Exception) {
+//            e.printStackTrace()
+//            null
+//        }
+//    }
 }

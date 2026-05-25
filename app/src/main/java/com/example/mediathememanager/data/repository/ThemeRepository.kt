@@ -14,6 +14,16 @@ class ThemeRepository(
     private val themeDao: ThemeDao,
     private val nodeDao: NodeDao
 ) {
+    companion object {
+        fun createRootNode(themeId: Long): Node {
+            return Node(id = -1L, themeId = themeId, name = "root", type = NodeType.FOLDER)
+        }
+
+        fun Node.isRoot(): Boolean {
+            return id == -1L && type == NodeType.FOLDER
+        }
+    }
+
     fun getAllThemes(): Flow<List<Theme>> = themeDao.getAllThemes()
     fun getCommonThemes(): Flow<List<Theme>> = themeDao.getCommonThemes()
     suspend fun getThemeById(id: Long): Theme? = themeDao.getThemeById(id)
@@ -21,9 +31,6 @@ class ThemeRepository(
     suspend fun createTheme(name: String, icon: String = "📁"): Long {
         val theme = Theme(name = name, icon = icon)
         val themeId = themeDao.insertTheme(theme)
-        // 创建默认根节点
-        val rootNode = Node(themeId = themeId, name = "", type = NodeType.FOLDER)
-        nodeDao.insertNode(rootNode)
         return themeId
     }
 
@@ -38,14 +45,18 @@ class ThemeRepository(
 
     fun getNodesByThemeId(themeId: Long): Flow<List<Node>> = nodeDao.getNodesByThemeId(themeId)
 
-    suspend fun getRootNode(themeId: Long): Node? = nodeDao.getRootNode(themeId)
-
     suspend fun getNodeById(id: Long): Node? = nodeDao.getNodeById(id)
 
-    suspend fun addChildNode(parentId: Long, name: String, type: NodeType, uri: Uri? = null, content: String? = null): Long {
-        val parentNode = nodeDao.getNodeById(parentId)
+    suspend fun addChildNode(themeId: Long?, parentId: Long?, name: String, type: NodeType, uri: Uri? = null, content: String? = null): Long? {
+        val normalThemeId = if (parentId != null) {
+            val node = nodeDao.getNodeById(parentId) ?: return null
+            node.themeId
+        } else {
+            themeId ?: return null
+        }
+
         val node = Node(
-            themeId = parentNode!!.themeId,
+            themeId = normalThemeId,
             parentId = parentId,
             name = name,
             type = type,
@@ -64,7 +75,7 @@ class ThemeRepository(
         deleteNodeRecursive(nodeId)
     }
 
-    private     suspend fun deleteNodeRecursive(nodeId: Long) {
+    private suspend fun deleteNodeRecursive(nodeId: Long) {
         val children = nodeDao.getAllChildNodes(nodeId)
         children.forEach { child ->
             deleteNodeRecursive(child.id)
@@ -110,15 +121,41 @@ class ThemeRepository(
 
     suspend fun buildNodeTree(themeId: Long): NodeWithChildren? {
         val nodes = nodeDao.getNodesByThemeId(themeId).first()
-        val rootNode = nodes.find { it.parentId == null } ?: return null
+        val rootNode = createRootNode(themeId)
         return buildNodeWithChildren(rootNode, nodes)
     }
 
     private fun buildNodeWithChildren(node: Node, allNodes: List<Node>): NodeWithChildren {
-        val children = allNodes.filter { it.parentId == node.id }
+        val parentId = if (node.isRoot()) {
+            null
+        } else {
+            node.id
+        }
+        val children = allNodes.filter { it.parentId == parentId }
             .map { buildNodeWithChildren(it, allNodes) }
         return NodeWithChildren(node, children)
     }
 
     suspend fun getChildNodes(parentId: Long): List<Node> = nodeDao.getAllChildNodes(parentId)
+
+    /**
+     * 检查主题名是否重复
+     * @param name 主题名称
+     * @param excludeId 排除的主题 ID（更新场景排除自身）
+     * @return true 表示名字已存在
+     */
+    suspend fun isThemeNameDuplicate(name: String, excludeId: Long? = null): Boolean {
+        val existing = themeDao.getThemeByName(name) ?: return false
+        return excludeId == null || existing.id != excludeId
+    }
+
+    /**
+     * 检查文件夹名在同级是否重复
+     * @param parentId 父文件夹 ID
+     * @param name 文件夹名称
+     * @return true 表示名字已存在
+     */
+    suspend fun isFolderNameDuplicate(parentId: Long, name: String): Boolean {
+        return nodeDao.getFolderByName(parentId, name) != null
+    }
 }

@@ -3,6 +3,7 @@ package com.example.mediathememanager.ui.screen
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -10,7 +11,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -30,35 +30,55 @@ import com.example.mediathememanager.R
 import com.example.mediathememanager.data.model.Node
 import com.example.mediathememanager.data.model.NodeType
 import com.example.mediathememanager.data.model.NodeWithChildren
-import com.example.mediathememanager.data.model.Theme
-import java.io.File
+import com.example.mediathememanager.ui.components.NodeTypeSelectionDialogWrapper
+import com.example.mediathememanager.ui.viewmodel.ThemeDetailViewModel
+import com.example.mediathememanager.ui.viewmodel.ThemeEditDialogWrapper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThemeDetailScreen(
-    theme: Theme?,
-    currentNode: Node?,
-    nodeTree: NodeWithChildren?,
-    childNodes: List<Node>,
-    expandedNodes: Set<Long>,
-    onBack: () -> Unit,
-    onNodeSelect: (Node) -> Unit,
-    onToggleExpand: (Long) -> Unit,
-    onEditTheme: () -> Unit,
-    onAddNode: (Long, NodeType) -> Unit,
-    onDeleteNode: (Long) -> Unit,
-    onTextEdit: (Node, String) -> Unit,
-    onMoveNode: (Node) -> Unit
+    viewModel: ThemeDetailViewModel,
+    target: Pair<Long?, Long?>?,
+    shareUri: Uri?,
+    onBack: () -> Unit
 ) {
+    Log.d("ThemeDetailScreen", "viewModel: $viewModel")
+
     val context = LocalContext.current
+    val themeId = viewModel.themeId
+
+    var showAddNodeDialog = remember { mutableStateOf(false) }
+    var pendingParentNodeIdForAdd by remember { mutableStateOf<Long?>(null) }
+
+    var isLoading by remember { mutableStateOf(true) }
+    var nodeIdForMove by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(themeId) {
+        isLoading = true
+        viewModel.loadTheme(themeId) {
+            isLoading = false
+        }
+    }
+
+    target?.let {
+        val curNodeId = nodeIdForMove ?: return@let
+        if (target.first != null && target.second != null) {
+            viewModel.moveNode(curNodeId, target.first, target.second)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(theme?.icon ?: "📁", style = MaterialTheme.typography.headlineMedium)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(theme?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!isLoading) {
+                            viewModel.theme?.let {
+                                Text(it.icon, style = MaterialTheme.typography.headlineMedium)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(it.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 },
                 navigationIcon = {
@@ -67,7 +87,9 @@ fun ThemeDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onEditTheme) {
+                    IconButton(onClick = {
+                        viewModel.showEditDialog.value = true
+                    }) {
                         Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.edit_theme))
                     }
                 },
@@ -79,17 +101,6 @@ fun ThemeDetailScreen(
                 )
             )
         },
-        floatingActionButton = {
-            currentNode?.let { node ->
-                if (node.type == NodeType.FOLDER) {
-                    FloatingActionButton(
-                        onClick = { onAddNode(node.id, NodeType.FOLDER) }
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_node))
-                    }
-                }
-            }
-        }
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -102,22 +113,45 @@ fun ThemeDetailScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                nodeTree?.let { tree ->
+                viewModel.nodeTree.value?.let { tree ->
                     NodeTreeView(
                         tree = tree,
-                        currentNodeId = currentNode?.id,
-                        expandedNodes = expandedNodes,
-                        onNodeClick = onNodeSelect,
-                        onToggleExpand = onToggleExpand,
-                        onAddChild = onAddNode,
-                        onDelete = onDeleteNode,
-                        onMove = onMoveNode
+                        currentNodeId = viewModel.currentNode.value?.node?.id,
+                        expandedNodes = viewModel.expandedNodes.value,
+                        onNodeClick = { node ->
+                            viewModel.setCurrentNode(node)
+                        },
+                        onToggleExpand = {
+                            viewModel.toggleExpanded(it)
+                        },
+                        onAddChild = { parentId ->
+                            showAddNodeDialog.value = true
+                            pendingParentNodeIdForAdd = parentId
+                        },
+                        onDelete = {
+
+                        },
+                        onMove = { node ->
+                            nodeIdForMove = node.id
+                        }
                     )
                 } ?: Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator()
+                    if (isLoading) {
+                        CircularProgressIndicator()
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(stringResource(R.string.empty_themes))
+                            Button(onClick = {
+                                showAddNodeDialog.value = true
+                                pendingParentNodeIdForAdd = null
+                            }) {
+                                Text(stringResource(R.string.add_node))
+                            }
+                        }
+                    }
                 }
             }
 
@@ -130,19 +164,47 @@ fun ThemeDetailScreen(
                     .weight(1f)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
-                currentNode?.let { node ->
+                viewModel.currentNode.value?.let { node ->
                     NodePreview(
-                        node = node,
-                        childNodes = if (node.type == NodeType.FOLDER) childNodes else emptyList(),
-                        onChildClick = onNodeSelect,
-                        onTextEdit = { text -> onTextEdit(node, text) },
-                        onDelete = { onDeleteNode(node.id) },
-                        onMove = { onMoveNode(node) },
-                        onShare = { shareUri(context, node) }
+                        root = node,
+                        onChildClick = { _node ->
+                            viewModel.setCurrentNode(_node)
+                        },
+                        onTextEdit = { text ->
+                            // ToDo
+                        },
+                        onDelete = { viewModel.deleteNode(node.node.id) },
+                        onMove = {
+                            // ToDo
+                        },
+                        onShare = { shareUri(context, node.node) }
                     )
                 }
             }
         }
+    }
+
+    if (viewModel.showEditDialog.value) {
+        ThemeEditDialogWrapper(viewModel.createThemeEditModel(), viewModel.theme) {
+            viewModel.showEditDialog.value = false
+        }
+    }
+
+    if (showAddNodeDialog.value) {
+        NodeTypeSelectionDialogWrapper(
+            {
+                pendingParentNodeIdForAdd = null
+                showAddNodeDialog.value = false
+            },
+            { nodeType, uris ->
+                uris.forEach {
+                    viewModel.addFileNode(themeId,pendingParentNodeIdForAdd, "", nodeType, it)
+                }
+            }, { name ->
+                viewModel.addFolder(themeId, pendingParentNodeIdForAdd, name)
+            }, { title, content ->
+                viewModel.addTextNode(themeId, pendingParentNodeIdForAdd, title, content)
+            })
     }
 }
 
@@ -153,6 +215,7 @@ fun shareUri(context: Context, node: Node) {
         putExtra(Intent.EXTRA_STREAM, node.uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+
     try {
         context.startActivity(Intent.createChooser(shareIntent, "Share"))
     } catch (e: Exception) {
@@ -165,9 +228,9 @@ fun NodeTreeView(
     tree: NodeWithChildren,
     currentNodeId: Long?,
     expandedNodes: Set<Long>,
-    onNodeClick: (Node) -> Unit,
+    onNodeClick: (NodeWithChildren) -> Unit,
     onToggleExpand: (Long) -> Unit,
-    onAddChild: (Long, NodeType) -> Unit,
+    onAddChild: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     onMove: (Node) -> Unit
 ) {
@@ -175,9 +238,11 @@ fun NodeTreeView(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(8.dp)
     ) {
-        item {
+        items(tree.children.size, key = { index ->
+            tree.children[index].node.id
+        }) { index ->
             NodeTreeItem(
-                nodeWithChildren = tree,
+                nodeWithChildren = tree.children[index],
                 depth = 0,
                 currentNodeId = currentNodeId,
                 expandedNodes = expandedNodes,
@@ -197,9 +262,9 @@ fun NodeTreeItem(
     depth: Int,
     currentNodeId: Long?,
     expandedNodes: Set<Long>,
-    onNodeClick: (Node) -> Unit,
+    onNodeClick: (NodeWithChildren) -> Unit,
     onToggleExpand: (Long) -> Unit,
-    onAddChild: (Long, NodeType) -> Unit,
+    onAddChild: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     onMove: (Node) -> Unit
 ) {
@@ -207,15 +272,12 @@ fun NodeTreeItem(
     val isExpanded = node.id in expandedNodes
     val hasChildren = nodeWithChildren.children.isNotEmpty()
     val isSelected = node.id == currentNodeId
-    val isRoot = node.parentId == null // 是否为根节点
-
-    var showMenu by remember { mutableStateOf(false) }
 
     Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onNodeClick(node) }
+                .clickable { onNodeClick(nodeWithChildren) }
                 .background(
                     if (isSelected) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.surface
@@ -267,7 +329,7 @@ fun NodeTreeItem(
             // More menu button
             // Add child button for root folder
             if (node.type == NodeType.FOLDER) {
-                IconButton(onClick = { onAddChild(node.id, NodeType.FOLDER) }) {
+                IconButton(onClick = { onAddChild(node.id) }) {
                     Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_node))
                 }
             }
@@ -294,23 +356,22 @@ fun NodeTreeItem(
 
 @Composable
 fun NodePreview(
-    node: Node,
-    childNodes: List<Node>,
-    onChildClick: (Node) -> Unit,
+    root: NodeWithChildren,
+    onChildClick: (NodeWithChildren) -> Unit,
     onTextEdit: (String) -> Unit,
     onDelete: () -> Unit,
     onMove: () -> Unit,
     onShare: () -> Unit,
 ) {
     val context = LocalContext.current
-    val isRoot = node.parentId == null
+    val node = root.node
 
     Column(modifier = Modifier.fillMaxSize()) {
         // 内容区域
         Box(modifier = Modifier.weight(1f)) {
             when (node.type) {
                 NodeType.FOLDER -> {
-                    if (childNodes.isEmpty()) {
+                    if (root.children.isEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
@@ -327,8 +388,8 @@ fun NodePreview(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(childNodes) { child ->
-                                NodeGridItem(node = child, onClick = { onChildClick(child) })
+                            items(root.children) { child ->
+                                NodeGridItem(node = child.node, onClick = { onChildClick(child) })
                             }
                         }
                     }
@@ -411,7 +472,7 @@ fun NodePreview(
             }
 
             // 操作栏
-            if (!isRoot && node.type != NodeType.FOLDER) {
+            if (node.type != NodeType.FOLDER) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -464,7 +525,7 @@ fun NodePreview(
                         Icon(Icons.Default.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
                     }
                 }
-            } else if (!isRoot && node.type == NodeType.FOLDER) {
+            } else {
                 // 文件夹的移动按钮
                 Row(
                     modifier = Modifier

@@ -27,6 +27,9 @@ interface ThemeDao {
 
     @Query("DELETE FROM themes WHERE id = :themeId")
     suspend fun deleteThemeById(themeId: Long)
+
+    @Query("SELECT * FROM themes WHERE name = :name LIMIT 1")
+    suspend fun getThemeByName(name: String): Theme?
 }
 
 @Dao
@@ -39,9 +42,6 @@ interface NodeDao {
 
     @Query("SELECT * FROM nodes WHERE id = :id")
     suspend fun getNodeById(id: Long): Node?
-
-    @Query("SELECT * FROM nodes WHERE themeId = :themeId AND parentId IS NULL LIMIT 1")
-    suspend fun getRootNode(themeId: Long): Node?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNode(node: Node): Long
@@ -60,4 +60,7 @@ interface NodeDao {
 
     @Query("SELECT * FROM nodes WHERE parentId = :parentId")
     suspend fun getAllChildNodes(parentId: Long): List<Node>
+
+    @Query("SELECT * FROM nodes WHERE parentId = :parentId AND name = :name AND type = 'FOLDER' LIMIT 1")
+    suspend fun getFolderByName(parentId: Long, name: String): Node?
 }
