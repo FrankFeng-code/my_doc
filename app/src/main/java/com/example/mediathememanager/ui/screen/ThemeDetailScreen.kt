@@ -2,6 +2,7 @@ package com.example.mediathememanager.ui.screen
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.fonts.FontStyle
 import android.net.Uri
 import android.util.Log
 import androidx.compose.foundation.background
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -52,6 +54,14 @@ fun ThemeDetailScreen(
 
     var isLoading by remember { mutableStateOf(true) }
     var nodeIdForMove by remember { mutableStateOf<Long?>(null) }
+
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var pendingDeleteNode by remember { mutableStateOf<NodeWithChildren?>(null) }
+
+    // 将 StateFlow 桥接到 Compose snapshot 体系，确保值变化时触发重组
+    val nodeTree by viewModel.nodeTree.collectAsState()
+    val currentNode by viewModel.currentNode.collectAsState()
+    val expandedNodes by viewModel.expandedNodes.collectAsState()
 
     LaunchedEffect(themeId) {
         isLoading = true
@@ -113,11 +123,11 @@ fun ThemeDetailScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                viewModel.nodeTree.value?.let { tree ->
+                nodeTree?.let { tree ->
                     NodeTreeView(
                         tree = tree,
-                        currentNodeId = viewModel.currentNode.value?.node?.id,
-                        expandedNodes = viewModel.expandedNodes.value,
+                        currentNodeId = currentNode?.node?.id,
+                        expandedNodes = expandedNodes,
                         onNodeClick = { node ->
                             viewModel.setCurrentNode(node)
                         },
@@ -164,7 +174,7 @@ fun ThemeDetailScreen(
                     .weight(1f)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
-                viewModel.currentNode.value?.let { node ->
+                currentNode?.let { node ->
                     NodePreview(
                         root = node,
                         onChildClick = { _node ->
@@ -173,7 +183,10 @@ fun ThemeDetailScreen(
                         onTextEdit = { text ->
                             // ToDo
                         },
-                        onDelete = { viewModel.deleteNode(node.node.id) },
+                        onDelete = {
+                            pendingDeleteNode = node
+                            showDeleteConfirmDialog = true
+                        },
                         onMove = {
                             // ToDo
                         },
@@ -190,21 +203,65 @@ fun ThemeDetailScreen(
         }
     }
 
+    val resetAddDialogState = {
+        pendingParentNodeIdForAdd = null
+        showAddNodeDialog.value = false
+    }
+
     if (showAddNodeDialog.value) {
         NodeTypeSelectionDialogWrapper(
             {
-                pendingParentNodeIdForAdd = null
-                showAddNodeDialog.value = false
+                resetAddDialogState()
             },
             { nodeType, uris ->
                 uris.forEach {
-                    viewModel.addFileNode(themeId,pendingParentNodeIdForAdd, "", nodeType, it)
+                    viewModel.addFileNode(themeId,pendingParentNodeIdForAdd,
+                        null, nodeType, it)
                 }
+                resetAddDialogState()
             }, { name ->
                 viewModel.addFolder(themeId, pendingParentNodeIdForAdd, name)
+                resetAddDialogState()
             }, { title, content ->
                 viewModel.addTextNode(themeId, pendingParentNodeIdForAdd, title, content)
+                resetAddDialogState()
             })
+    }
+
+    if (showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showDeleteConfirmDialog = false
+                pendingDeleteNode = null
+            },
+            title = { Text("确认删除") },
+            text = {
+                Text("确定要删除「${pendingDeleteNode?.node?.name ?: ""}」吗？此操作不可恢复。")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteNode?.let {
+                            viewModel.deleteNode(it.node.id)
+                        }
+                        showDeleteConfirmDialog = false
+                        pendingDeleteNode = null
+                    }
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        pendingDeleteNode = null
+                    }
+                ) {
+                    Text("取消")
+                }
+            }
+        )
     }
 }
 
@@ -282,7 +339,7 @@ fun NodeTreeItem(
                     if (isSelected) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.surface
                 )
-                .padding(start = (16.dp * depth), end = 8.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = (16.dp * depth), end = 8.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Expand/Collapse button
@@ -367,6 +424,76 @@ fun NodePreview(
     val node = root.node
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // 操作栏
+        if (node.type != NodeType.FOLDER) {
+            Row(
+                modifier = Modifier
+                    .wrapContentWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                // 打开按钮
+                IconButton(onClick = {
+                    node.uri?.let { uri ->
+                        try {
+                            val intent = when (node.type) {
+                                NodeType.IMAGE -> Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "image/*")
+                                }
+                                NodeType.VIDEO -> Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "video/*")
+                                }
+                                NodeType.AUDIO -> Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "audio/*")
+                                }
+                                NodeType.DOCUMENT -> Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "*/*")
+                                }
+                                else -> null
+                            }
+                            intent?.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            intent?.let { Intent.createChooser(it, "打开文件")?.let { chooser ->
+                                context.startActivity(chooser)
+                            }}
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+                }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.OpenInNew, contentDescription = "打开", modifier = Modifier.size(18.dp))
+                }
+                // 分享按钮
+                IconButton(onClick = onShare, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Share, contentDescription = "分享", modifier = Modifier.size(18.dp))
+                }
+                // 移动按钮
+                IconButton(onClick = onMove, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.DriveFileMove, contentDescription = "移动", modifier = Modifier.size(18.dp))
+                }
+                // 删除按钮
+                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                }
+            }
+        } else {
+            // 文件夹操作按钮
+            Row(
+                modifier = Modifier
+                    .wrapContentWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                IconButton(onClick = onMove, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.DriveFileMove, contentDescription = "移动", modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        Divider()
+
         // 内容区域
         Box(modifier = Modifier.weight(1f)) {
             when (node.type) {
@@ -459,85 +586,10 @@ fun NodePreview(
                 }
 
                 NodeType.TEXT -> {
-                    var text by remember(node.content) { mutableStateOf(node.content ?: "") }
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        label = { Text(stringResource(R.string.enter_text_content)) }
-                    )
-                }
-            }
-
-            // 操作栏
-            if (node.type != NodeType.FOLDER) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    // 打开按钮
-                    IconButton(onClick = {
-                        node.uri?.let { uri ->
-                            try {
-                                val intent = when (node.type) {
-                                    NodeType.IMAGE -> Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, "image/*")
-                                    }
-                                    NodeType.VIDEO -> Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, "video/*")
-                                    }
-                                    NodeType.AUDIO -> Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, "audio/*")
-                                    }
-                                    NodeType.DOCUMENT -> Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, "*/*")
-                                    }
-                                    else -> null
-                                }
-                                intent?.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                intent?.let { Intent.createChooser(it, "打开文件")?.let { chooser ->
-                                    context.startActivity(chooser)
-                                }}
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                        }
-                    }) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = "打开")
-                    }
-
-                    // 分享按钮
-                    IconButton(onClick = onShare) {
-                        Icon(Icons.Default.Share, contentDescription = "分享")
-                    }
-
-                    // 移动按钮
-                    IconButton(onClick = onMove) {
-                        Icon(Icons.Default.DriveFileMove, contentDescription = "移动")
-                    }
-
-                    // 删除按钮
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
-                    }
-                }
-            } else {
-                // 文件夹的移动按钮
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    IconButton(onClick = onMove) {
-                        Icon(Icons.Default.DriveFileMove, contentDescription = "移动")
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
+                    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                        Text(text = node.name, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Text(node.content ?: "")
                     }
                 }
             }

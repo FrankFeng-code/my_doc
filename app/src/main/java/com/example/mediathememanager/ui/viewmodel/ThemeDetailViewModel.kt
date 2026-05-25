@@ -2,6 +2,7 @@ package com.example.mediathememanager.ui.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.compose.runtime.MutableState
@@ -101,6 +102,12 @@ class ThemeDetailViewModel(
     fun addFileNode(themeId: Long, parentId: Long?, name: String?,
                     type: NodeType, uri: Uri, content: String? = null) {
         viewModelScope.launch {
+            // 获得授权
+            application.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+
             val newName = name ?: getFileNameFromUri(application,  uri)
             val id = repository.addChildNode(
                 themeId, parentId, newName, type, uri, content) ?: return@launch

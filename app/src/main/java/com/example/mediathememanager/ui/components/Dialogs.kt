@@ -411,9 +411,9 @@ fun NodeTypeSelectionDialogWrapper(
         NodeTypeSelectionDialog(
             onDismiss = onDismiss,
             onTypeSelected = { type ->
+                pendingNodeType = type
                 when (type) {
                     NodeType.FOLDER, NodeType.TEXT -> {
-                        pendingNodeType = type
                         showTextDialog = true
                     }
                     NodeType.IMAGE -> { showImagePicker = true }
