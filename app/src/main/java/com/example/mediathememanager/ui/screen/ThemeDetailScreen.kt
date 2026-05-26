@@ -42,14 +42,13 @@ fun ThemeDetailScreen(
     viewModel: ThemeDetailViewModel,
     target: Pair<Long?, Long?>?,
     shareUri: Uri?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onMove: () -> Unit
 ) {
-    Log.d("ThemeDetailScreen", "viewModel: $viewModel")
-
     val context = LocalContext.current
     val themeId = viewModel.themeId
 
-    var showAddNodeDialog = remember { mutableStateOf(false) }
+    var showAddNodeDialog by remember { mutableStateOf(false) }
     var pendingParentNodeIdForAdd by remember { mutableStateOf<Long?>(null) }
 
     var isLoading by remember { mutableStateOf(true) }
@@ -72,7 +71,7 @@ fun ThemeDetailScreen(
 
     target?.let {
         val curNodeId = nodeIdForMove ?: return@let
-        if (target.first != null && target.second != null) {
+        if (target.first != null) {
             viewModel.moveNode(curNodeId, target.first, target.second)
         }
     }
@@ -135,14 +134,15 @@ fun ThemeDetailScreen(
                             viewModel.toggleExpanded(it)
                         },
                         onAddChild = { parentId ->
-                            showAddNodeDialog.value = true
+                            showAddNodeDialog = true
                             pendingParentNodeIdForAdd = parentId
                         },
                         onDelete = {
 
                         },
                         onMove = { node ->
-                            nodeIdForMove = node.id
+                            //nodeIdForMove = node.id
+                            //onMove()
                         }
                     )
                 } ?: Box(
@@ -155,7 +155,7 @@ fun ThemeDetailScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(stringResource(R.string.empty_themes))
                             Button(onClick = {
-                                showAddNodeDialog.value = true
+                                showAddNodeDialog = true
                                 pendingParentNodeIdForAdd = null
                             }) {
                                 Text(stringResource(R.string.add_node))
@@ -188,7 +188,8 @@ fun ThemeDetailScreen(
                             showDeleteConfirmDialog = true
                         },
                         onMove = {
-                            // ToDo
+                            nodeIdForMove = node.node.id
+                            onMove()
                         },
                         onShare = { shareUri(context, node.node) }
                     )
@@ -205,10 +206,10 @@ fun ThemeDetailScreen(
 
     val resetAddDialogState = {
         pendingParentNodeIdForAdd = null
-        showAddNodeDialog.value = false
+        showAddNodeDialog = false
     }
 
-    if (showAddNodeDialog.value) {
+    if (showAddNodeDialog) {
         NodeTypeSelectionDialogWrapper(
             {
                 resetAddDialogState()

@@ -24,6 +24,8 @@ class ThemeRepository(
         }
     }
 
+    suspend fun getAllThemes2(): List<Theme> = themeDao.getAllThemes2()
+
     fun getAllThemes(): Flow<List<Theme>> = themeDao.getAllThemes()
     fun getCommonThemes(): Flow<List<Theme>> = themeDao.getCommonThemes()
     suspend fun getThemeById(id: Long): Theme? = themeDao.getThemeById(id)
@@ -121,6 +123,12 @@ class ThemeRepository(
 
     suspend fun buildNodeTree(themeId: Long): NodeWithChildren? {
         val nodes = nodeDao.getNodesByThemeId(themeId).first()
+        val rootNode = createRootNode(themeId)
+        return buildNodeWithChildren(rootNode, nodes)
+    }
+
+    suspend fun buildNodeTree2(themeId: Long): NodeWithChildren {
+        val nodes = nodeDao.getNodesByThemeId2(themeId)
         val rootNode = createRootNode(themeId)
         return buildNodeWithChildren(rootNode, nodes)
     }

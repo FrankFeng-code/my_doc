@@ -24,10 +24,7 @@ import java.io.FileOutputStream
 enum class PickerMode { MOVE, SHARE }
 
 class ThemeViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val database = (application as MediaThemeApp).database
-    val repository = ThemeRepository(database.themeDao(), database.nodeDao())
-
+    val repository = (application as MediaThemeApp).repository
     val commonThemes: StateFlow<List<Theme>> = repository.getCommonThemes()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
@@ -39,8 +36,6 @@ class ThemeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _currentNode = MutableStateFlow<Node?>(null)
     val currentNode: StateFlow<Node?> = _currentNode.asStateFlow()
-
-
 
     private val _expandedNodes = MutableStateFlow<Set<Long>>(emptySet())
     val expandedNodes: StateFlow<Set<Long>> = _expandedNodes.asStateFlow()

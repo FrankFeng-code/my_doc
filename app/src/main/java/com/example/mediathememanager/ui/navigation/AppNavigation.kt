@@ -2,12 +2,16 @@ package com.example.mediathememanager.ui.navigation
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.util.Log
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -16,24 +20,24 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.mediathememanager.R
 import com.example.mediathememanager.data.model.Node
 import com.example.mediathememanager.data.model.NodeType
 import com.example.mediathememanager.data.model.Theme
-import com.example.mediathememanager.ui.components.*
 import com.example.mediathememanager.ui.screen.HomeScreen
 import com.example.mediathememanager.ui.screen.ThemeDetailScreen
 import com.example.mediathememanager.ui.screen.ThemeFilePickerScreen
 import com.example.mediathememanager.ui.screen.ThemeListScreen
 import com.example.mediathememanager.ui.viewmodel.DetailPageViewModelFactory
+import com.example.mediathememanager.ui.viewmodel.DetailPageViewModelFactory.Companion.REPO_KEY
 import com.example.mediathememanager.ui.viewmodel.FolderSelectViewModel
-import com.example.mediathememanager.ui.viewmodel.ThemeDetailViewModel
 import com.example.mediathememanager.ui.viewmodel.ThemeViewModel
 
 enum class MoveTargetType {
     THEME,   // 移动到其他主题
     FOLDER   // 移动到当前主题的文件夹
 }
+
+private val TAG = "AppNav"
 
 @Composable
 fun AppNavigation(
@@ -138,12 +142,14 @@ fun AppNavigation(
             route = Screen.ThemeDetail.route,
             arguments = listOf(navArgument("themeId") { type = NavType.LongType })
         ) { backStackEntry ->
-//            val themeId = backStackEntry.savedStateHandle.getStateFlow<Long?>("themeId", null)
-//            val folderId = backStackEntry.savedStateHandle.getStateFlow<Long?>("folderId", null)
             val themeId = backStackEntry.arguments?.getLong("themeId")
             if (themeId == null) {
                 Text("empty theme")
             } else {
+                val targetPath by backStackEntry.savedStateHandle
+                    .getStateFlow<Pair<Long?, Long?>?>("target_path", null)
+                    .collectAsStateWithLifecycle()
+
                 val extra = MutableCreationExtras().apply {
                     set(DetailPageViewModelFactory.THEME_ID_KEY, themeId)
                     set(DetailPageViewModelFactory.APPLICATION_KEY, viewModel.getApplication())
@@ -151,30 +157,34 @@ fun AppNavigation(
                 }
 
                 ThemeDetailScreen(
-                    viewModel(key = themeId.toString(), factory = DetailPageViewModelFactory(), extras = extra),
-                    null, null,
-                    onBack = { navController.popBackStack() }
+                    viewModel(key = "theme:$themeId", factory = DetailPageViewModelFactory(), extras = extra),
+                    targetPath, null,
+                    onBack = { navController.popBackStack() },
+                    onMove = {
+                        navController.navigate(Screen.ThemeFilePicker.route)
+                    },
                 )
             }
         }
 
         // 统一的文件选择器页面
         composable(Screen.ThemeFilePicker.route) {
+            val extra = MutableCreationExtras().apply {
+                set(APPLICATION_KEY, viewModel.getApplication())
+                set(REPO_KEY, viewModel.repository)
+            }
+
             ThemeFilePickerScreen(
-                viewModel = FolderSelectViewModel(viewModel.repository),
-                allThemes = allThemes,
-                allThemeTrees = allThemeTrees,
-                pickerMode = pickerMode,
-                movingNode = movingNodeForPicker,
+                viewModel = viewModel<FolderSelectViewModel>(),
+                "move item to: ",
                 onBack = {
-                    navController.popBackStack()
+                    navController.navigateUp()
                 },
                 onConfirm = { themeId, folderId ->
                     val stateHandle = navController.previousBackStackEntry?.savedStateHandle
-                    stateHandle?.set("themeId", themeId)
-                    stateHandle?.set("folderId", folderId)
-                    // ToDo
+                    stateHandle?.set("target_path", Pair(themeId, folderId))
                     navController.navigateUp()
+                    Log.i(TAG, "themeId: $themeId, folderId: $folderId")
                 },
             )
         }

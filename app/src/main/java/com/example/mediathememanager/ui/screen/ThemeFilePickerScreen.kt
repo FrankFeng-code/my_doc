@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -16,15 +15,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewModelScope
 import com.example.mediathememanager.R
 import com.example.mediathememanager.data.model.Node
 import com.example.mediathememanager.data.model.NodeType
 import com.example.mediathememanager.data.model.NodeWithChildren
-import com.example.mediathememanager.data.model.Theme
 import com.example.mediathememanager.ui.viewmodel.FolderSelectViewModel
-import com.example.mediathememanager.ui.viewmodel.PickerMode
-import kotlinx.coroutines.launch
 
 @Composable
 fun NewNameDialog(showDialog: MutableState<Boolean>, title: String, hintText: String,
@@ -103,19 +98,10 @@ fun NewNameDialogPreview() {
 @Composable
 fun ThemeFilePickerScreen(
     viewModel: FolderSelectViewModel,
-    allThemes: List<Theme>,
-    allThemeTrees: Map<Long, NodeWithChildren?>,
-    pickerMode: PickerMode?,
-    movingNode: Node?,
+    title: String,
     onBack: () -> Unit,
     onConfirm: (themeId: Long, folderId: Long?) -> Unit
 ) {
-    val modeName = when (pickerMode) {
-        PickerMode.MOVE -> "移动"
-        PickerMode.SHARE -> "保存文件到"
-        null -> "选择位置"
-    }
-
     var selectedThemeId by remember { mutableStateOf<Long?>(null) }
     var selectedFolderId by remember { mutableStateOf<Long?>(null) }
     var expandedThemes by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -124,8 +110,14 @@ fun ThemeFilePickerScreen(
     val showNewThemeDialog = remember { mutableStateOf(false)  }
     val showNewFolderDialog = remember { mutableStateOf(false) }
 
+    val allThemes by viewModel.allThemes
+
     BackHandler {
         onBack()
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.loadAllThemeTrees()
     }
 
     NewNameDialog(showNewThemeDialog, "新建主题", "请输入主题名称") { name, onFailed ->
@@ -142,16 +134,7 @@ fun ThemeFilePickerScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(modeName)
-                        movingNode?.let { node ->
-                            Text(
-                                text = node.name.ifEmpty { "文件" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
+                    Text(title)
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -228,21 +211,24 @@ fun ThemeFilePickerScreen(
                 Divider()
             }
 
-            // 渲染所有主题
-            items(allThemes, key = { it.id }) { theme ->
-                val isExpanded = theme.id in expandedThemes
-                val tree = allThemeTrees[theme.id]
+            items(count = allThemes.size, key = { index ->
+                allThemes[index].id
+            }) { index ->
+                val theme = allThemes[index]
+                val themeId = theme.id
+                val isExpanded = expandedThemes.contains(themeId)
+                val tree = viewModel.allThemeTrees.value[themeId]
 
                 Column {
                     // 主题标题行
                     ListItem(
                         modifier = Modifier.clickable {
                             expandedThemes = if (isExpanded) {
-                                expandedThemes - theme.id
+                                expandedThemes - themeId
                             } else {
-                                expandedThemes + theme.id
+                                expandedThemes + themeId
                             }
-                            selectedThemeId = theme.id
+                            selectedThemeId = themeId
                             selectedFolderId = null
                         },
                         headlineContent = {
@@ -290,7 +276,7 @@ fun ThemeFilePickerScreen(
                     if (isExpanded && tree != null) {
                         val currentExpanded = expandedFoldersMap[theme.id] ?: emptySet()
                         // 子文件夹列表
-                        folderTreeItems(
+                        FolderTreeItems(
                             tree = tree,
                             themeId = theme.id,
                             selectedThemeId = selectedThemeId,
@@ -313,15 +299,30 @@ fun ThemeFilePickerScreen(
                     Divider()
                 }
             }
+
         }
     }
 }
+
+@Preview
+@Composable
+fun FolderTreeItemsPreview() {
+    val node = Node(id = 1, themeId = 1, name = "root", type = NodeType.FOLDER)
+    val node1 = Node(id = 2, parentId = 1, themeId = 1, name = "child1", type = NodeType.FOLDER)
+    val node2 = Node(id = 3, parentId = 1, themeId = 1, name = "child2", type = NodeType.FOLDER)
+    val nodeWithChildren = NodeWithChildren(node,
+        listOf(NodeWithChildren(node1), NodeWithChildren(node2)))
+    FolderTreeItems(nodeWithChildren, 1, null,
+        null, emptySet(),
+        {}, {}, 0)
+}
+
 
 /**
  * 递归渲染文件夹树节点
  */
 @Composable
-private fun folderTreeItems(
+private fun FolderTreeItems(
     tree: NodeWithChildren,
     themeId: Long,
     selectedThemeId: Long?,
@@ -397,7 +398,7 @@ private fun folderTreeItems(
 
             // 递归展开子文件夹
             if (isExpanded) {
-                folderTreeItems(
+                FolderTreeItems(
                     tree = childFolder,
                     themeId = themeId,
                     selectedThemeId = selectedThemeId,
