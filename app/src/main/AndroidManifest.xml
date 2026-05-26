@@ -59,7 +59,7 @@
         <!-- 主题文件 Provider -->
         <provider
             android:name=".provider.ThemeFileProvider"
-            android:authorities="com.example.mediathememanager.fileprovider"
+            android:authorities="com.frank_feng.mydoc.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "com.example.mediathememanager"
+    namespace = "com.frank_feng.mydoc"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.mediathememanager"
+        applicationId = "com.frank_feng.mydoc"
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0"
+        versionName = "0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

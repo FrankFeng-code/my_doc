@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">媒体主题管理</string>
+    <string name="app_name">我的档案馆</string>
     <string name="add_theme">添加主题</string>
     <string name="more">更多</string>
     <string name="theme_name">主题名称</string>
