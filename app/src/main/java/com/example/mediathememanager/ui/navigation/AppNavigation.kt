@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -37,7 +36,7 @@ enum class MoveTargetType {
     FOLDER   // 移动到当前主题的文件夹
 }
 
-private val TAG = "AppNav"
+val TAG = "AppNav"
 
 @Composable
 fun AppNavigation(
@@ -75,6 +74,9 @@ fun AppNavigation(
     val pickerMode by viewModel.pickerMode.collectAsState()
     val allThemeTrees by viewModel.allThemeTrees.collectAsState()
     val movingNodeForPicker by viewModel.movingNodeForPicker.collectAsState()
+
+    // 用于 picker → ThemeDetail 回传移动目标
+    var pendingTargetPath by remember { mutableStateOf<Pair<Long, Long?>?>(null) }
 
     // 处理接收到的分享
     remember(receivedIntent) {
@@ -146,10 +148,6 @@ fun AppNavigation(
             if (themeId == null) {
                 Text("empty theme")
             } else {
-                val targetPath by backStackEntry.savedStateHandle
-                    .getStateFlow<Pair<Long?, Long?>?>("target_path", null)
-                    .collectAsStateWithLifecycle()
-
                 val extra = MutableCreationExtras().apply {
                     set(DetailPageViewModelFactory.THEME_ID_KEY, themeId)
                     set(DetailPageViewModelFactory.APPLICATION_KEY, viewModel.getApplication())
@@ -158,7 +156,8 @@ fun AppNavigation(
 
                 ThemeDetailScreen(
                     viewModel(key = "theme:$themeId", factory = DetailPageViewModelFactory(), extras = extra),
-                    targetPath, null,
+                    pendingTargetPath,
+                    onTargetConsumed = { pendingTargetPath = null },
                     onBack = { navController.popBackStack() },
                     onMove = {
                         navController.navigate(Screen.ThemeFilePicker.route)
@@ -176,13 +175,12 @@ fun AppNavigation(
 
             ThemeFilePickerScreen(
                 viewModel = viewModel<FolderSelectViewModel>(),
-                "move item to: ",
+                "请选择目标",
                 onBack = {
                     navController.navigateUp()
                 },
                 onConfirm = { themeId, folderId ->
-                    val stateHandle = navController.previousBackStackEntry?.savedStateHandle
-                    stateHandle?.set("target_path", Pair(themeId, folderId))
+                    pendingTargetPath = Pair(themeId, folderId)
                     navController.navigateUp()
                     Log.i(TAG, "themeId: $themeId, folderId: $folderId")
                 },

@@ -40,6 +40,17 @@ class ThemeDetailViewModel(
 
     val showEditDialog: MutableState<Boolean> = mutableStateOf(false)
 
+    private val _nodeIdForMove = MutableStateFlow<Long?>(null)
+    val nodeIdForMove: StateFlow<Long?> = _nodeIdForMove.asStateFlow()
+
+    fun setNodeIdForMove(nodeId: Long) {
+        _nodeIdForMove.value = nodeId
+    }
+
+    fun clearNodeIdForMove() {
+        _nodeIdForMove.value = null
+    }
+
     fun loadTheme(themeId: Long, onFinish: (() -> Unit)?) {
         viewModelScope.launch {
             _theme = repository.getThemeById(themeId)
@@ -129,7 +140,7 @@ class ThemeDetailViewModel(
      * @param newParentId 新的父节点ID（如果是根节点则传根节点的ID）
      * @param newThemeId 新的主题ID（如果跨主题移动）
      */
-    fun moveNode(nodeId: Long, newParentId: Long?, newThemeId: Long?) {
+    fun moveNode(nodeId: Long, newParentId: Long?, newThemeId: Long) {
         viewModelScope.launch {
             repository.moveNode(nodeId, newParentId, newThemeId)
             refresh()

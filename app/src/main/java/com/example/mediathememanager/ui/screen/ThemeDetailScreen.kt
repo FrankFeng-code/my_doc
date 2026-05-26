@@ -33,6 +33,7 @@ import com.example.mediathememanager.data.model.Node
 import com.example.mediathememanager.data.model.NodeType
 import com.example.mediathememanager.data.model.NodeWithChildren
 import com.example.mediathememanager.ui.components.NodeTypeSelectionDialogWrapper
+import com.example.mediathememanager.ui.navigation.TAG
 import com.example.mediathememanager.ui.viewmodel.ThemeDetailViewModel
 import com.example.mediathememanager.ui.viewmodel.ThemeEditDialogWrapper
 
@@ -40,8 +41,8 @@ import com.example.mediathememanager.ui.viewmodel.ThemeEditDialogWrapper
 @Composable
 fun ThemeDetailScreen(
     viewModel: ThemeDetailViewModel,
-    target: Pair<Long?, Long?>?,
-    shareUri: Uri?,
+    target: Pair<Long, Long?>?,
+    onTargetConsumed: () -> Unit,
     onBack: () -> Unit,
     onMove: () -> Unit
 ) {
@@ -52,7 +53,9 @@ fun ThemeDetailScreen(
     var pendingParentNodeIdForAdd by remember { mutableStateOf<Long?>(null) }
 
     var isLoading by remember { mutableStateOf(true) }
-    var nodeIdForMove by remember { mutableStateOf<Long?>(null) }
+
+    // 节点 ID 已在 ViewModel 中管理（避免 remember 状态在导航时丢失）
+    val nodeIdForMove by viewModel.nodeIdForMove.collectAsState()
 
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var pendingDeleteNode by remember { mutableStateOf<NodeWithChildren?>(null) }
@@ -69,10 +72,18 @@ fun ThemeDetailScreen(
         }
     }
 
-    target?.let {
-        val curNodeId = nodeIdForMove ?: return@let
-        if (target.first != null) {
-            viewModel.moveNode(curNodeId, target.first, target.second)
+    // 处理从 picker 页面返回的移动目标
+    LaunchedEffect(target) {
+        if (target != null) {
+            val (targetThemeId, targetFolderId) = target
+            val curNodeId = nodeIdForMove
+            if (curNodeId != null) {
+                Log.i(TAG, "执行移动: themeId=$targetThemeId, folderId=$targetFolderId, curNodeId=$curNodeId")
+                viewModel.moveNode(curNodeId, targetFolderId, targetThemeId)
+                viewModel.clearNodeIdForMove()
+            }
+            // 消费 target，避免重复触发
+            onTargetConsumed()
         }
     }
 
@@ -141,8 +152,8 @@ fun ThemeDetailScreen(
 
                         },
                         onMove = { node ->
-                            //nodeIdForMove = node.id
-                            //onMove()
+                            viewModel.setNodeIdForMove(node.id)
+                            onMove()
                         }
                     )
                 } ?: Box(
@@ -188,7 +199,7 @@ fun ThemeDetailScreen(
                             showDeleteConfirmDialog = true
                         },
                         onMove = {
-                            nodeIdForMove = node.node.id
+                            viewModel.setNodeIdForMove(node.node.id)
                             onMove()
                         },
                         onShare = { shareUri(context, node.node) }

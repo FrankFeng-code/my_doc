@@ -91,22 +91,40 @@ class ThemeRepository(
      * @param newParentId 新的父节点ID（null表示移动到根节点）
      * @param newThemeId 新的主题ID（如果跨主题移动）
      */
-    suspend fun moveNode(nodeId: Long, newParentId: Long?, newThemeId: Long?) {
+    suspend fun moveNode(nodeId: Long, newParentId: Long?, newThemeId: Long) {
         val node = nodeDao.getNodeById(nodeId) ?: return
-        val targetThemeId = newThemeId ?: node.themeId
-        val targetParentId = newParentId
 
         // 检查是否是自己或自己的后代节点（防止移动到自己的子节点下）
-        if (targetParentId != null && isDescendant(targetParentId, nodeId)) {
+        if (newParentId != null && isDescendant(newParentId, nodeId)) {
             return // 不能移动到自己的后代下
         }
 
         val updatedNode = node.copy(
-            parentId = targetParentId,
-            themeId = targetThemeId,
+            parentId = newParentId,
+            themeId = newThemeId,
             updatedAt = System.currentTimeMillis()
         )
         nodeDao.updateNode(updatedNode)
+
+        if (node.themeId != newThemeId) {
+            updateDescendantsThemeId(nodeId, newThemeId)
+        }
+    }
+
+    /**
+     * 递归更新指定节点的所有子孙节点的 themeId
+     */
+    private suspend fun updateDescendantsThemeId(parentId: Long, newThemeId: Long) {
+        val children = nodeDao.getAllChildNodes(parentId)
+        for (child in children) {
+            val updated = child.copy(
+                themeId = newThemeId,
+                updatedAt = System.currentTimeMillis()
+            )
+            nodeDao.updateNode(updated)
+            // 递归处理子节点的后代
+            updateDescendantsThemeId(child.id, newThemeId)
+        }
     }
 
     /**
