@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">我的档案馆</string>
+    <string name="add_theme">添加主题</string>
+    <string name="more">更多</string>
+    <string name="theme_name">主题名称</string>
+    <string name="enter_theme_name">输入主题名称</string>
+    <string name="enter_folder_name">输入文件夹名称</string>
+    <string name="enter_text_content">输入文本内容</string>
+    <string name="cancel">取消</string>
+    <string name="confirm">确认</string>
+    <string name="delete_original">删除原文件</string>
+    <string name="keep_original">保留原文件</string>
+    <string name="select_node_type">选择节点类型</string>
+    <string name="folder">文件夹</string>
+    <string name="image">图片</string>
+    <string name="video">视频</string>
+    <string name="audio">音频</string>
+    <string name="document">文档</string>
+    <string name="text">短文本</string>
+    <string name="edit_theme">编辑主题</string>
+    <string name="delete_theme">删除主题</string>
+    <string name="empty_themes">暂无主题，点击下方按钮创建第一个主题</string>
+    <string name="add_node">添加节点</string>
+    <string name="edit_node">编辑节点</string>
+    <string name="delete_node">删除节点</string>
+    <string name="common_themes">常用主题</string>
+    <string name="all_themes">所有主题</string>
+</resources>
